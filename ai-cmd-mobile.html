@@ -1,0 +1,282 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
+<meta name="theme-color" content="#0A0A0A" />
+<meta name="apple-mobile-web-app-capable" content="yes" />
+<meta name="mobile-web-app-capable" content="yes" />
+<title>C:\Windows\System32\ai.exe</title>
+<style>
+  * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+  html, body {
+    margin: 0; padding: 0; width: 100%; height: 100%;
+    background: #0A0A0A; color: #FFFFFF;
+    font-family: Consolas, "Courier New", monospace;
+    font-size: 14px; overflow: hidden;
+  }
+  .app {
+    display: flex; flex-direction: column; width: 100%; height: 100%;
+    border: 1px solid #404040; background: #0A0A0A;
+  }
+  .titlebar {
+    height: 38px; background: #121212; border-bottom: 1px solid #404040;
+    display: flex; align-items: center; justify-content: space-between;
+    padding: 0 10px; flex-shrink: 0; user-select: none;
+  }
+  .dots { display: flex; gap: 6px; align-items: center; }
+  .dot { width: 8px; height: 8px; border-radius: 50%; }
+  .title { color: #BEBEBE; font-size: 12px; margin-left: 8px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .status { color: #646464; font-size: 12px; white-space: nowrap; }
+  .status.busy { color: #FFFFFF; }
+  .main-area {
+    flex: 1; display: flex; flex-direction: column; overflow: hidden; position: relative;
+  }
+  .transcript {
+    flex: 1; overflow-y: auto; padding: 10px; display: flex; flex-direction: column; gap: 8px;
+  }
+  .blk-user {
+    background: #1A1A1A; border-radius: 10px; padding: 6px 8px; color: #FFFFFF; word-break: break-word; white-space: pre-wrap;
+  }
+  .blk-user .pr { color: #646464; }
+  .blk-ai {
+    border-left: 3px solid #C8C8C8; padding-left: 12px; color: #D6D6D6; word-break: break-word; white-space: pre-wrap;
+  }
+  .blk-sys { color: #8C8C8C; word-break: break-word; white-space: pre-wrap; }
+  .blk-err {
+    background: #0A0A0A; border: 1px solid #969696; border-radius: 10px; padding: 6px 8px; color: #FFFFFF; word-break: break-word; white-space: pre-wrap;
+  }
+  .photo-grid { display: flex; gap: 6px; flex-wrap: wrap; margin-top: 6px; }
+  .photo-grid img { max-height: 140px; border-radius: 6px; border: 1px solid #404040; }
+  .pills {
+    display: flex; gap: 6px; overflow-x: auto; padding: 6px 10px; border-top: 1px solid #1E1E1E; flex-shrink: 0;
+  }
+  .pill {
+    background: #141414; border: 1px solid #404040; color: #BEBEBE; border-radius: 6px;
+    padding: 4px 8px; font-family: inherit; font-size: 12px; white-space: nowrap; cursor: pointer;
+  }
+  .input-wrap { padding: 8px 10px; background: #0A0A0A; flex-shrink: 0; }
+  .preview-strip { display: flex; gap: 8px; overflow-x: auto; padding-bottom: 6px; }
+  .preview-item { position: relative; border: 1px solid #5C5C5C; border-radius: 6px; overflow: hidden; }
+  .preview-item img { height: 52px; display: block; }
+  .preview-item button {
+    position: absolute; top: 2px; right: 2px; background: #0A0A0A; color: #FFF;
+    border: 1px solid #969696; border-radius: 4px; font-size: 10px; cursor: pointer;
+  }
+  .input-box {
+    display: flex; align-items: center; background: #141414; border: 1px solid #5C5C5C;
+    border-radius: 12px; padding: 6px 8px; gap: 6px;
+  }
+  .prompt-lbl { color: #FFFFFF; font-weight: bold; white-space: nowrap; }
+  .input-box input[type="text"] {
+    flex: 1; background: transparent; border: none; outline: none; color: #FFFFFF;
+    font-family: inherit; font-size: 14px; min-width: 0;
+  }
+  .input-box input::placeholder { color: #646464; }
+  .icon-btn {
+    background: #1A1A1A; border: 1px solid #404040; color: #FFFFFF;
+    border-radius: 8px; padding: 4px 8px; font-family: inherit; font-size: 12px; cursor: pointer;
+  }
+</style>
+</head>
+<body>
+<div class="app">
+  <div class="titlebar">
+    <div style="display:flex;align-items:center;min-width:0;">
+      <div class="dots">
+        <div class="dot" style="background:#5F5F5F"></div>
+        <div class="dot" style="background:#A0A0A0"></div>
+        <div class="dot" style="background:#EBEBEB"></div>
+      </div>
+      <div class="title">C:\Windows\System32\ai.exe</div>
+    </div>
+    <div id="status" class="status"></div>
+  </div>
+  <div class="main-area">
+    <div id="transcript" class="transcript"></div>
+  </div>
+  <div class="pills">
+    <button class="pill" onclick="runCmd('/models')">/models</button>
+    <button class="pill" onclick="runCmd('/copy')">/copy</button>
+    <button class="pill" onclick="runCmd('/clear')">/clear</button>
+    <button class="pill" onclick="runCmd('/help')">/help</button>
+    <button class="pill" onclick="document.getElementById('fileIn').click()">[+ФОТО / КАМЕРА]</button>
+  </div>
+  <div class="input-wrap">
+    <div id="previews" class="preview-strip" style="display:none;"></div>
+    <div class="input-box">
+      <span class="prompt-lbl">AI&gt;</span>
+      <input id="cmdIn" type="text" placeholder="Спросите что-нибудь…" autocomplete="off" />
+      <input id="fileIn" type="file" accept="image/*" multiple style="display:none" />
+      <button class="icon-btn" onclick="document.getElementById('fileIn').click()" title="Прикрепить фото">📷</button>
+      <button class="icon-btn" onclick="submitInput()">↵</button>
+    </div>
+  </div>
+</div>
+<script>
+const MODELS = [{"id":"claude-haiku-5.5","title":"Claude Haiku 5.5","vision":true,"badge":"VISION / ФОТО"},{"id":"deepseek-v4-flash-0731:free","title":"DeepSeek V4 Flash (free)","vision":true,"badge":"FREE"},{"id":"glm-5.3-flash:free","title":"GLM 5.3 Flash (free)","vision":true,"badge":"FREE"}];
+let apiKey = localStorage.getItem('wh_api_key') || "";
+let model = localStorage.getItem('wh_model') || "deepseek-v4-flash-0731:free";
+let history = [];
+let lastReply = '';
+let busy = false;
+let pendingPhotos = [];
+const tr = document.getElementById('transcript');
+const st = document.getElementById('status');
+const inp = document.getElementById('cmdIn');
+const prev = document.getElementById('previews');
+
+function updateStatus() {
+  st.className = busy ? 'status busy' : 'status';
+  st.textContent = (busy ? 'думаю *  ' : '') + model;
+}
+
+function addBlock(kind, text, photos) {
+  const d = document.createElement('div');
+  if (kind === 'USER') {
+    d.className = 'blk-user';
+    d.innerHTML = '<span class="pr">AI&gt; </span>';
+    const sp = document.createElement('span');
+    sp.textContent = text;
+    d.appendChild(sp);
+    if (photos && photos.length) {
+      const pg = document.createElement('div');
+      pg.className = 'photo-grid';
+      photos.forEach(u => {
+        const im = document.createElement('img');
+        im.src = u;
+        pg.appendChild(im);
+      });
+      d.appendChild(pg);
+    }
+  } else if (kind === 'AI') {
+    d.className = 'blk-ai';
+    d.textContent = text;
+  } else if (kind === 'ERR') {
+    d.className = 'blk-err';
+    d.textContent = text;
+  } else {
+    d.className = 'blk-sys';
+    d.textContent = text;
+  }
+  tr.appendChild(d);
+  tr.scrollTop = tr.scrollHeight;
+}
+
+function cleanMd(s) {
+  return s.replace(/<think>[\s\S]*?<\/think>/g, '').replace(/\*\*/g, '').replace(/`/g, '').trim();
+}
+
+document.getElementById('fileIn').addEventListener('change', (e) => {
+  const files = Array.from(e.target.files || []);
+  files.forEach(f => {
+    const r = new FileReader();
+    r.onload = () => {
+      pendingPhotos.push(r.result);
+      renderPreviews();
+    };
+    r.readAsDataURL(f);
+  });
+  e.target.value = '';
+});
+
+function renderPreviews() {
+  prev.innerHTML = '';
+  if (!pendingPhotos.length) { prev.style.display = 'none'; return; }
+  prev.style.display = 'flex';
+  pendingPhotos.forEach((u, idx) => {
+    const item = document.createElement('div');
+    item.className = 'preview-item';
+    item.innerHTML = '<img src="' + u + '"/><button onclick="removePhoto(' + idx + ')">×</button>';
+    prev.appendChild(item);
+  });
+}
+window.removePhoto = (idx) => { pendingPhotos.splice(idx, 1); renderPreviews(); };
+
+window.runCmd = (c) => { inp.value = c; submitInput(); };
+
+window.submitInput = async () => {
+  const text = inp.value.trim();
+  inp.value = '';
+  if (!text && !pendingPhotos.length) return;
+  if (text.startsWith('/')) {
+    const parts = text.split(/\s+/);
+    const cmd = parts[0].toLowerCase();
+    const arg = parts.slice(1).join(' ').trim();
+    if (cmd === '/clear') { tr.innerHTML = ''; history = []; lastReply = ''; return; }
+    if (cmd === '/api') {
+      if (!arg) { addBlock('USER', '/api'); addBlock('SYS', 'Использование: /api <КЛЮЧ>'); return; }
+      apiKey = arg; localStorage.setItem('wh_api_key', apiKey);
+      addBlock('USER', '/api ********'); addBlock('SYS', 'API ключ сохранён.'); return;
+    }
+    if (cmd === '/models') {
+      addBlock('USER', text);
+      let s = 'Доступные модели:';
+      MODELS.forEach((m, i) => { s += '\n  ' + (i+1) + ') ' + m.id + ' — ' + m.title + (m.id === model ? ' ◄ текущая' : ''); });
+      s += '\nВыбор: /model <номер|имя>';
+      addBlock('SYS', s); return;
+    }
+    if (cmd === '/model') {
+      addBlock('USER', text);
+      if (!arg) { addBlock('SYS', 'Текущая модель: ' + model); return; }
+      const n = parseInt(arg, 10);
+      model = (n >= 1 && n <= MODELS.length) ? MODELS[n-1].id : arg;
+      localStorage.setItem('wh_model', model);
+      updateStatus();
+      addBlock('SYS', 'Модель изменена на ' + model); return;
+    }
+    if (cmd === '/copy') {
+      addBlock('USER', text);
+      if (!lastReply) { addBlock('SYS', 'Пока нечего копировать — ответа ещё не было.'); return; }
+      navigator.clipboard.writeText(lastReply);
+      addBlock('SYS', 'Последний ответ скопирован в буфер обмена.'); return;
+    }
+    if (cmd === '/help') {
+      addBlock('USER', '/help');
+      addBlock('SYS', '/api <КЛЮЧ> — сохранить API ключ\n/models — список моделей\n/model <N|имя> — выбрать модель\n/copy — скопировать ответ\n/clear — очистить окно\n📷 — прикрепить фото для чтения и анализа ИИ');
+      return;
+    }
+    addBlock('USER', text); addBlock('SYS', 'Неизвестная команда. Введите /help'); return;
+  }
+  if (busy) { addBlock('SYS', 'Предыдущий запрос ещё выполняется, подождите ответа.'); return; }
+  const photos = [...pendingPhotos];
+  pendingPhotos = []; renderPreviews();
+  addBlock('USER', text || '[Фото]', photos);
+  if (!apiKey) { addBlock('SYS', 'API ключ не задан. Используйте команду: /api <КЛЮЧ>'); return; }
+  busy = true; updateStatus();
+  let content = text || 'Прочитай и опиши это фото на русском языке.';
+  if (photos.length) {
+    content = [{ type: 'text', text: content }, ...photos.map(u => ({ type: 'image_url', image_url: { url: u } }))];
+  }
+  history.push({ role: 'user', content });
+  if (history.length > 20) history = history.slice(-20);
+  try {
+    const res = await fetch('https://plusvibeapi.ru/v1/chat/completions', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'Authorization': 'Bearer ' + apiKey },
+      body: JSON.stringify({ model, stream: false, messages: [{ role: 'system', content: "You are a concise, friendly assistant inside a command-line overlay. Answer in the language of the user (Russian by default). Use plain text without Markdown formatting." }, ...history] })
+    });
+    const data = await res.json();
+    if (res.ok && data?.choices?.[0]?.message?.content) {
+      const reply = cleanMd(data.choices[0].message.content);
+      lastReply = reply;
+      history.push({ role: 'assistant', content: reply });
+      addBlock('AI', reply);
+    } else {
+      history.pop();
+      addBlock('ERR', '[!] Ошибка: HTTP ' + res.status + ' ' + (data?.error?.message || ''));
+    }
+  } catch (e) {
+    history.pop();
+    addBlock('ERR', '[!] Сетевая ошибка: ' + e.message);
+  }
+  busy = false; updateStatus();
+};
+
+inp.addEventListener('keydown', (e) => { if (e.key === 'Enter') submitInput(); });
+updateStatus();
+addBlock('SYS', 'AI Terminal готов. Введите вопрос и нажмите Enter.   /help — список команд, /models — модели.');
+if (!apiKey) addBlock('SYS', 'Сначала задайте ключ:  /api <КЛЮЧ>');
+</script>
+</body>
+</html>
