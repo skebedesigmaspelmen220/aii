@@ -40,7 +40,7 @@ svg{display:block;flex-shrink:0}
 .chip svg{color:var(--dim)}
 .sdot{width:9px;height:9px;border-radius:50%;flex-shrink:0;background:#6b6b73}
 .s-ok{background:#3ddc84;box-shadow:0 0 8px #3ddc84}.s-locked,.s-none{background:#6b6b73}
-.s-bad{background:#ff5252}.s-missing{background:#ff9f1a}.s-unknown{background:#ffd24a}
+.s-bad,.s-blocked{background:#ff5252}.s-missing{background:#ff9f1a}.s-unknown{background:#ffd24a}
 .s-checking{background:#ffd24a;animation:pulse 1s infinite}
 @keyframes pulse{50%{opacity:.25}}
 .sub{flex-shrink:0;display:flex;align-items:center;gap:8px;padding:0 calc(14px + var(--safe-r)) 6px calc(14px + var(--safe-l));font-size:12px;color:var(--dim);position:relative;z-index:6;min-height:22px}
@@ -368,7 +368,7 @@ var app = $('app'), stage = $('stage'), tr = $('transcript'), inp = $('cmdIn'), 
   sheet = $('sheet'), toastEl = $('toast'), fileIn = $('fileIn'), prev = $('previews'), hint = $('hint'), toolsEl = $('tools');
 var mode = 'ai', busy = false, busyId = null, ctrl = null, pending = [], keyState = apiKey ? 'unknown' : 'none', modelSet = null,
   unread = 0, thinkEl = null, thinkTimer = null, p2pDraft = '', curSheet = null;
-var STATE_LABEL = { locked: 'не активирована', none: 'не активирована', bad: 'ключ не принят', missing: 'нет в вашем ключе', ok: 'доступна', unknown: 'не проверена', checking: 'проверка…' };
+var STATE_LABEL = { locked: 'не активирована', none: 'не активирована', bad: 'ключ не принят', missing: 'нет в вашем ключе', ok: 'доступна', blocked: 'нет связи с сервером', unknown: 'не проверена', checking: 'проверка…' };
 function allModels() {
   var list = BASE.slice(), seen = {};
   list.forEach(function (m) { seen[m.id.toLowerCase()] = 1; });
@@ -381,6 +381,7 @@ function modelState(id) {
   if (!apiKey) return 'locked';
   if (keyState === 'bad') return 'bad';
   if (keyState === 'checking') return 'checking';
+  if (keyState === 'blocked') return 'blocked';
   if (badModels[id]) return 'missing';
   if (keyState === 'ok' && modelSet && Object.keys(modelSet).length) return modelSet[String(id).toLowerCase()] ? 'ok' : 'missing';
   return 'unknown';
@@ -410,7 +411,7 @@ var BGS = {
   plum: ['#0b0610', '#150d1d', '#211530', 'Слива'], forest: ['#040b07', '#0a1710', '#12261a', 'Лес'], wine: ['#0e0507', '#1a0b0f', '#2a1218', 'Вино']
 };
 var ACCENTS = ['#ff8a1f', '#ff4d4d', '#ff4fa3', '#b36bff', '#5b8cff', '#22d3ee', '#2ee59d', '#a3e635', '#ffd23f', '#e8e8f0'];
-var FX = [['blackhole', 'Чёрная дыра'], ['flower', 'Цветок'], ['galaxy', 'Галактика'], ['matrix', 'Матрица'], ['stars', 'Звёзды'], ['none', 'Без эффекта']];
+var FX = [['blackhole', 'Чёрная дыра'], ['flower', 'Цветок'], ['galaxy', 'Галактика'], ['matrix', 'Матрица'], ['stars', 'Звёзды'], ['aurora', 'Северное сияние'], ['sunset', 'Ретро-закат'], ['sakura', 'Сакура'], ['none', 'Без эффекта']];
 var LUT = [];
 function buildLUT() {
   var c = hex2rgb(cfg.fxColor || cfg.accent), W = [255, 255, 255];
@@ -575,6 +576,7 @@ function updateHint() {
     var ms = modelState(cur().model), p = '';
     if (ms === 'locked') p = '<button class="pill btn" data-go="key">' + ic('lock', 16) + '<span>Все ИИ не активированы — нет ключа. Нажмите, чтобы ввести</span></button>';
     else if (ms === 'bad') p = '<button class="pill btn" data-go="key">' + ic('alert', 16) + '<span>Ключ не принят сервером. Нажмите, чтобы заменить</span></button>';
+    else if (ms === 'blocked') p = '<button class="pill btn" data-go="recheck">' + ic('alert', 16) + '<span>Нет связи с сервером. Если включён VPN, смените его сервер или выключите. Нажмите, чтобы проверить снова</span></button>';
     else if (ms === 'missing') p = '<button class="pill btn" data-go="model">' + ic('alert', 16) + '<span>Этой модели нет в вашем ключе. Выберите другую</span></button>';
     hint.innerHTML = '<div class="blink">задайте вопрос</div>' + p;
   } else {
@@ -583,7 +585,7 @@ function updateHint() {
 }
 hint.addEventListener('click', function (e) {
   var b = e.target.closest('[data-go]'); if (!b) return; var g = b.getAttribute('data-go');
-  if (g === 'key') keySheet(); else if (g === 'model') modelSheet(); else if (g === 'p2p') p2pSheet();
+  if (g === 'recheck') checkModels(); else if (g === 'key') keySheet(); else if (g === 'model') modelSheet(); else if (g === 'p2p') p2pSheet();
 });
 $('chip').addEventListener('click', function () { if (mode === 'ai') modelSheet(); else p2pSheet(); });
 $('tokChip').addEventListener('click', statsSheet);
@@ -790,9 +792,20 @@ function buildContext(chat) {
   });
   return msgs;
 }
+var NET_HELP = 'Если включён VPN: выберите в нём другую страну или сервер, либо выключите его для этого приложения (или браузера). Без VPN — проверьте интернет и адрес API.';
+function isBlocked(status, d) {
+  if (status === 451) return true;
+  if (status !== 403) return false;
+  if (!d) return true; /* вместо ответа API пришла страница защиты сервера */
+  var s = JSON.stringify(d).toLowerCase();
+  return /vpn|proxy|region|country|territory|geo.?block|ip.?(address|blocked|banned)|регион|стран/.test(s);
+}
+function blockText(status) { return 'Сервер заблокировал соединение (ошибка ' + status + '). Это не значит, что ключ неверный.\n' + NET_HELP; }
+function isHtml(raw) { return /^\s*<(!doctype|html|head|body)/i.test(String(raw || '')); }
 function describe(status, d, raw) {
   var msg = (d && d.error && (d.error.message || d.error)) || (d && d.message) || '';
   if (typeof msg !== 'string') { try { msg = JSON.stringify(msg); } catch (e) { msg = ''; } }
+  if (!msg && isHtml(raw)) msg = 'вместо ответа API пришла веб-страница (защита сервера или неверный адрес). ' + NET_HELP;
   if (!msg && raw) msg = String(raw).slice(0, 200);
   var h = status === 401 || status === 403 ? '\nПроверьте ключ (кнопка «Ключ»).' : status === 429 ? '\nСлишком много запросов — подождите немного.' : status === 402 ? '\nНе хватает баланса на ключе.' : '';
   return 'Ошибка ' + status + (msg ? ': ' + msg : '') + h;
@@ -828,8 +841,10 @@ async function generate(chat) {
   function post() {
     return fetch(apiUrl('/chat/completions'), { method: 'POST', signal: mine.signal, headers: { 'Content-Type': 'application/json', 'Authorization': 'Bearer ' + apiKey }, body: JSON.stringify(body) });
   }
-  var partial = null;
+  var partial = null, timedOut = false, waitT = null;
+  function arm() { clearTimeout(waitT); waitT = setTimeout(function () { timedOut = true; mine.abort(); }, 180000); }
   try {
+    arm();
     var res = await post();
     if (streaming && res.status === 400) { delete body.stream_options; res = await post(); }
     var ct = res.headers.get('content-type') || '';
@@ -839,6 +854,7 @@ async function generate(chat) {
       function paint() { raf = 0; if (bubEl && bubEl.isConnected) { var s = nearBottom(); bubEl.innerHTML = renderBody(cleanReply(full) || '…'); if (s) toBottom(); } }
       while (true) {
         var rd = await reader.read(); if (rd.done) break;
+        arm();
         buf += dec.decode(rd.value, { stream: true }); var parts = buf.split('\n'); buf = parts.pop();
         for (var li = 0; li < parts.length; li++) {
           var line = parts[li].trim(); if (line.indexOf('data:') !== 0) continue;
@@ -866,6 +882,8 @@ async function generate(chat) {
       var reply = d && d.choices && d.choices[0] && d.choices[0].message && d.choices[0].message.content;
       if (Array.isArray(reply)) reply = reply.map(function (p) { return p.text || ''; }).join('');
       if (res.ok && reply != null) finishReply(chat, cleanReply(reply) || '(пустой ответ)', d.usage, ctx, Date.now() - t0, true);
+      else if (isBlocked(res.status, d)) { keyState = 'blocked'; busy = false; pushErr(chat, blockText(res.status)); }
+      else if (!d && isHtml(raw)) { busy = false; pushErr(chat, describe(res.status, null, raw)); }
       else {
         var em = describe(res.status, d, raw), low = em.toLowerCase();
         if (res.status === 404 || (/model/.test(low) && /(not found|does not exist|no access|permission|unavailable|not available|not allowed|invalid)/.test(low)) || /модел/.test(low)) {
@@ -878,16 +896,20 @@ async function generate(chat) {
       }
     }
   } catch (e) {
-    if (e && e.name === 'AbortError') {
+    if (e && e.name === 'AbortError' && !timedOut) {
       var p = partial && partial(), pt = p && cleanReply(p.text);
       if (p && p.am) chat.msgs.splice(chat.msgs.indexOf(p.am), 1);
       if (pt) finishReply(chat, pt + ' …', p.usage, ctx, Date.now() - t0, false);
       else { busy = false; pushErr(chat, 'Остановлено'); }
     } else {
       var p2 = partial && partial(); if (p2 && p2.am) chat.msgs.splice(chat.msgs.indexOf(p2.am), 1);
-      busy = false; pushErr(chat, 'Сетевая ошибка: ' + (e && e.message ? e.message : e));
+      busy = false;
+      if (timedOut) pushErr(chat, 'Сервер не отвечает 3 минуты — запрос остановлен.\n' + NET_HELP);
+      else if (e && e.name === 'TypeError') { keyState = 'blocked'; pushErr(chat, 'Не удаётся связаться с сервером.\n' + NET_HELP); }
+      else pushErr(chat, 'Ошибка: ' + (e && e.message ? e.message : e));
     }
   }
+  clearTimeout(waitT);
   busy = false; ctrl = null; busyId = null; save(); updateUI();
 }
 function finishReply(chat, text, usage, ctx, ms, animate) {
@@ -901,6 +923,7 @@ function finishReply(chat, text, usage, ctx, ms, animate) {
   stats.total.p += u.p; stats.total.c += u.c; stats.total.n++;
   var sm = stats.models[model] || (stats.models[model] = { p: 0, c: 0, n: 0 }); sm.p += u.p; sm.c += u.c; sm.n++;
   if (badModels[model]) { delete badModels[model]; jset('wh_bad', badModels); }
+  if (keyState === 'blocked') { keyState = 'unknown'; checkModels(); }
   save(); busy = false; busyId = null; vib(8);
   if (cur() !== chat) { toast('Ответ готов: ' + chat.title); updateUI(); return; }
   if (animate && cfg.typing && text.length < 6000) typeMsg(chat, m, text); else { renderAll(); }
@@ -922,26 +945,54 @@ inp.addEventListener('keydown', function (e) {
 function autoGrow() { inp.style.height = '24px'; inp.style.height = Math.min(inp.scrollHeight, 120) + 'px'; }
 inp.addEventListener('input', function () { autoGrow(); if (mode === 'ai') { cur().draft = inp.value; save(); } });
 /* ═════════ проверка ключа и моделей ═════════ */
+var checkSeq = 0;
+async function fetchModels() {
+  var c = new AbortController(), t = setTimeout(function () { c.abort(); }, 15000);
+  try {
+    var r = await fetch(apiUrl('/models'), { signal: c.signal, cache: 'no-store', headers: { 'Authorization': 'Bearer ' + apiKey } });
+    return { status: r.status, ok: r.ok, raw: await r.text() };
+  } finally { clearTimeout(t); }
+}
 async function checkModels() {
+  var seq = ++checkSeq;
   if (!apiKey) { keyState = 'none'; modelSet = null; updateUI(); refreshSheet(); return; }
   keyState = 'checking'; updateUI(); refreshSheet();
-  try {
-    var r = await fetch(apiUrl('/models'), { headers: { 'Authorization': 'Bearer ' + apiKey } }), raw = await r.text(), j = null; try { j = JSON.parse(raw); } catch (e) {}
-    if (r.status === 401 || r.status === 403) { keyState = 'bad'; modelSet = null; }
+  var r = null, state = 'unknown', set = null;
+  for (var n = 0; n < 2 && !r; n++) {
+    try { r = await fetchModels(); }
+    catch (e) { if (!n) await new Promise(function (res) { setTimeout(res, 1500); }); }
+    if (seq !== checkSeq) return;
+  }
+  if (!r) state = 'blocked';
+  else {
+    var j = null; try { j = JSON.parse(r.raw); } catch (e) {}
+    if (isBlocked(r.status, j) || (!j && isHtml(r.raw) && (r.ok || r.status === 503))) state = 'blocked';
+    else if (r.status === 401 || r.status === 403) state = 'bad';
     else if (r.ok && j) {
       var arr = Array.isArray(j) ? j : (j.data || j.models);
       if (arr && arr.length) {
-        modelSet = {}; arr.forEach(function (x) { var id = typeof x === 'string' ? x : (x && (x.id || x.name)); if (id) modelSet[String(id).toLowerCase()] = String(id); });
-        keyState = 'ok'; badModels = {}; jset('wh_bad', badModels);
-      } else keyState = 'unknown';
-    } else keyState = 'unknown';
-  } catch (e) { keyState = 'unknown'; }
+        set = {}; arr.forEach(function (x) { var id = typeof x === 'string' ? x : (x && (x.id || x.name)); if (id) set[String(id).toLowerCase()] = String(id); });
+        state = 'ok'; badModels = {}; jset('wh_bad', badModels);
+      }
+    }
+  }
+  keyState = state; if (state === 'ok' || state === 'bad') modelSet = set;
   updateUI(); refreshSheet();
 }
+/* включили или выключили VPN — перепроверяем связь сами */
+var lastRecheck = 0;
+function recheck() {
+  if (!apiKey || busy || (keyState !== 'blocked' && keyState !== 'unknown') || Date.now() - lastRecheck < 5000) return;
+  lastRecheck = Date.now(); checkModels();
+}
+window.addEventListener('online', recheck);
+document.addEventListener('visibilitychange', function () { if (!document.hidden) recheck(); });
+if (navigator.connection && navigator.connection.addEventListener) navigator.connection.addEventListener('change', recheck);
 function keyBanner() {
   var d = el('div', 'banner');
   if (!apiKey) { d.innerHTML = ic('lock', 20) + '<span>Ключ не задан — все ИИ не активированы.</span>'; }
   else if (keyState === 'checking') d.innerHTML = ic('refresh', 20) + '<span>Проверяю ключ и список моделей…</span>';
+  else if (keyState === 'blocked') { d.className = 'banner bad'; d.innerHTML = ic('alert', 20) + '<span>Нет связи с сервером. ' + NET_HELP + '</span>'; }
   else if (keyState === 'bad') { d.className = 'banner bad'; d.innerHTML = ic('alert', 20) + '<span>Сервер не принял ключ. Проверьте его.</span>'; }
   else if (keyState === 'ok') {
     var n = BASE.filter(function (m) { return modelSet[m.id.toLowerCase()]; }).length;
@@ -973,7 +1024,7 @@ function modelSheet() {
   openSheet('Модель', function (b) {
     var chat = cur(); b.appendChild(keyBanner());
     if (!apiKey) { var bb = b.firstChild.appendChild(el('button', '', 'Ввести')); bb.onclick = keySheet; }
-    else if (keyState === 'unknown' || keyState === 'bad') { var rb = b.firstChild.appendChild(el('button', '', 'Ещё раз')); rb.onclick = checkModels; }
+    else if (keyState === 'unknown' || keyState === 'bad' || keyState === 'blocked') { var rb = b.firstChild.appendChild(el('button', '', 'Ещё раз')); rb.onclick = checkModels; }
     var q = el('input', 'field'); q.placeholder = 'Поиск модели…'; q.autocomplete = 'off'; b.appendChild(q);
     var list = el('div'); b.appendChild(list);
     function paint() {
@@ -1356,12 +1407,13 @@ var RAMP = ' .,:;-=+*#%@', STAR = [];
 for (var si = 0; si < 8; si++) { var gg = 60 + si * 24; STAR.push('rgb(' + gg + ',' + gg + ',' + gg + ')'); }
 function hash(i, j) { var s = Math.sin(i * 12.9898 + j * 78.233) * 43758.5453; return s - Math.floor(s); }
 var T = 0, spin = 1, gain = 1, galaxy = null, drops = null, stars = null;
-function fxInit() { galaxy = null; drops = null; stars = null; if (ctx2 && W) ctx2.clearRect(0, 0, W, H); }
+var glow = null, blossom = null, petals = null;
+function fxInit() { galaxy = null; drops = null; stars = null; glow = null; blossom = null; petals = null; if (ctx2 && W) ctx2.clearRect(0, 0, W, H); }
 function resizeCanvas() {
   var w = stage.clientWidth, h = stage.clientHeight; if (!w || !h) return;
   var d = Math.min(window.devicePixelRatio || 1, 2); if (w === W && h === H && d === dpr) return;
   W = w; H = h; dpr = d; cv.width = Math.round(W * dpr); cv.height = Math.round(H * dpr); ctx2.setTransform(dpr, 0, 0, dpr, 0, 0);
-  fs = Math.max(9, Math.min(13, W / 105)); cw = fs * .6; ch = fs * 1.02; galaxy = null; drops = null; stars = null;
+  fs = Math.max(9, Math.min(13, W / 105)); cw = fs * .6; ch = fs * 1.02; galaxy = null; drops = null; stars = null; blossom = null;
 }
 function drawHole(time) {
   ctx2.font = fs + 'px Consolas,Menlo,"Courier New",monospace'; ctx2.textAlign = 'center'; ctx2.textBaseline = 'middle';
@@ -1429,6 +1481,105 @@ function drawStars() {
     var sz = .8 + s.z * 1.8; ctx2.fillRect(s.x * W, s.y * H, sz, sz);
   }
 }
+function fxRgb(col, a) { return 'rgba(' + Math.round(col[0]) + ',' + Math.round(col[1]) + ',' + Math.round(col[2]) + ',' + a + ')'; }
+/* 1. северное сияние над горами и лесом */
+function drawAurora() {
+  var c = hex2rgb(cfg.fxColor || cfg.accent);
+  if (!glow) {
+    glow = [c, mix(c, [60, 230, 190], .55), mix(c, [130, 90, 255], .55)].map(function (col) {
+      var s = document.createElement('canvas'); s.width = 1; s.height = 128; var x = s.getContext('2d'), g = x.createLinearGradient(0, 0, 0, 128);
+      g.addColorStop(0, fxRgb(col, 0)); g.addColorStop(.55, fxRgb(col, .28)); g.addColorStop(.86, fxRgb(mix(col, [255, 255, 255], .3), .75)); g.addColorStop(1, fxRgb(col, 0));
+      x.fillStyle = g; x.fillRect(0, 0, 1, 128); return s;
+    });
+  }
+  for (var i = 0; i < 90; i++) { ctx2.fillStyle = 'rgba(255,255,255,' + (.2 + .5 * Math.abs(Math.sin(T * .8 + i))).toFixed(2) + ')'; ctx2.fillRect(hash(i, 1) * W, hash(i, 2) * H * .7, 1.3, 1.3); }
+  ctx2.globalCompositeOperation = 'lighter';
+  var step = Math.max(4, W / 160);
+  for (var b = 0; b < 3; b++) {
+    for (var x = 0; x < W; x += step) {
+      var u = x / W, base = H * (.36 + b * .11) + Math.sin(u * 5.5 + T * .35 + b * 2.1) * H * .07 + Math.sin(u * 13 - T * .5 + b) * H * .025;
+      var tall = H * (.24 + .12 * Math.sin(u * 9 + T * .6 + b * 3));
+      ctx2.globalAlpha = Math.max(.05, .42 + .3 * Math.sin(u * 31 + T * 1.1 + b * 4) + .2 * Math.sin(u * 11 - T * .7));
+      ctx2.drawImage(glow[b], x, base - tall, step + .6, tall);
+    }
+  }
+  ctx2.globalAlpha = 1; ctx2.globalCompositeOperation = 'source-over';
+  function ridge(y0, amp, seed, color) {
+    ctx2.fillStyle = color; ctx2.beginPath(); ctx2.moveTo(0, H);
+    for (var k = 0; k <= 14; k++) ctx2.lineTo(W * k / 14, H * y0 - hash(k, seed) * H * amp);
+    ctx2.lineTo(W, H); ctx2.fill();
+  }
+  ridge(.84, .17, 7, fxRgb(mix([6, 10, 18], c, .13), .96));
+  ridge(.91, .07, 19, '#04070b');
+  ctx2.fillStyle = '#020406';
+  for (var t = 0, n = Math.ceil(W / 13); t <= n; t++) {
+    var tx = t * 13 + hash(t, 3) * 7, th = 18 + hash(t, 4) * 30, ty = H * .94 + hash(t, 5) * H * .02;
+    ctx2.beginPath(); ctx2.moveTo(tx, ty - th); ctx2.lineTo(tx + th * .24, ty); ctx2.lineTo(tx - th * .24, ty); ctx2.fill();
+  }
+  ctx2.fillRect(0, H * .95, W, H * .05 + 1);
+}
+/* 2. ретро-закат: полосатое солнце и бегущая сетка */
+function drawSunset() {
+  var cx = W / 2, hz = Math.round(H * .56), R = Math.min(W * .3, H * .27) * (busy ? 1 + .03 * Math.sin(T * 4) : 1), sy = hz - R * .62;
+  for (var i = 0; i < 70; i++) { ctx2.fillStyle = 'rgba(255,255,255,' + (.15 + .45 * Math.abs(Math.sin(T * .7 + i * 2))).toFixed(2) + ')'; ctx2.fillRect(hash(i, 8) * W, hash(i, 9) * hz * .85, 1.3, 1.3); }
+  var halo = ctx2.createRadialGradient(cx, sy, R * .5, cx, sy, R * 2); halo.addColorStop(0, LUT[34]); halo.addColorStop(1, 'rgba(0,0,0,0)');
+  ctx2.save(); ctx2.beginPath(); ctx2.rect(0, 0, W, hz); ctx2.clip();
+  ctx2.globalAlpha = .4; ctx2.fillStyle = halo; ctx2.fillRect(0, 0, W, hz); ctx2.globalAlpha = 1;
+  var sg = ctx2.createLinearGradient(0, sy - R, 0, hz); sg.addColorStop(0, LUT[61]); sg.addColorStop(.55, LUT[48]); sg.addColorStop(1, LUT[30]);
+  ctx2.fillStyle = sg; ctx2.beginPath(); ctx2.arc(cx, sy, R, 0, Math.PI * 2); ctx2.fill();
+  ctx2.globalCompositeOperation = 'destination-out'; ctx2.fillStyle = '#000';
+  for (var s = 0; s < 7; s++) { var p = (s + T * .22 % 1) / 7; ctx2.fillRect(cx - R, sy - R * .05 + p * (hz - sy + R * .05), R * 2, 1 + p * R * .075); }
+  ctx2.globalCompositeOperation = 'source-over'; ctx2.restore();
+  [-1, 1].forEach(function (side) {
+    var edge = side < 0 ? 0 : W;
+    ctx2.beginPath(); ctx2.moveTo(edge, hz);
+    for (var k = 0; k <= 6; k++) ctx2.lineTo(edge - side * W * .06 * k, hz - (k === 6 ? 0 : (6 - k) / 6 * H * .12 * (.45 + hash(k, side + 5))));
+    ctx2.closePath(); ctx2.fillStyle = '#050308'; ctx2.fill(); ctx2.strokeStyle = LUT[40]; ctx2.lineWidth = 1.2; ctx2.stroke();
+  });
+  ctx2.strokeStyle = LUT[42]; ctx2.lineWidth = 1.2; ctx2.beginPath(); ctx2.moveTo(0, hz); ctx2.lineTo(W, hz); ctx2.stroke();
+  for (var v = -12; v <= 12; v++) { ctx2.globalAlpha = .65; ctx2.beginPath(); ctx2.moveTo(cx + v * W * .018, hz); ctx2.lineTo(cx + v * W * .22, H); ctx2.stroke(); }
+  for (var h = 0; h < 12; h++) { var z = (h + T * .7 % 1) / 12, y = hz + Math.pow(z, 2.1) * (H - hz); ctx2.globalAlpha = .15 + .75 * z; ctx2.beginPath(); ctx2.moveTo(0, y); ctx2.lineTo(W, y); ctx2.stroke(); }
+  ctx2.globalAlpha = 1;
+}
+/* 3. сакура: ветка в цвету и падающие лепестки */
+function petalPath(x, s) {
+  x.beginPath(); x.moveTo(0, 0); x.bezierCurveTo(s * .2, -s * .55, s * .85, -s * .55, s, -s * .15);
+  x.lineTo(s * .82, 0); x.lineTo(s, s * .15); x.bezierCurveTo(s * .85, s * .55, s * .2, s * .55, 0, 0);
+}
+function drawSakura() {
+  var c = hex2rgb(cfg.fxColor || cfg.accent), light = mix(c, [255, 255, 255], .55), unit = Math.min(W, H);
+  if (!blossom) {
+    blossom = { b: [], f: [] };
+    var seed = 1, rnd = function () { return hash(seed++, 11); };
+    var grow = function (x, y, ang, len, wid, depth) {
+      var x2 = x + Math.cos(ang) * len, y2 = y + Math.sin(ang) * len, mx = (x + x2) / 2 + (rnd() - .5) * len * .35, my = (y + y2) / 2 + (rnd() - .5) * len * .35;
+      blossom.b.push([x, y, mx, my, x2, y2, wid]);
+      if (depth < 3) for (var q = 0; q < 3; q++) { if (blossom.f.length < 140 && rnd() > .25) blossom.f.push([x2 + (rnd() - .5) * len * .7, y2 + (rnd() - .5) * len * .7, unit * (.014 + rnd() * .018), rnd() * 6.3]); }
+      if (depth > 0) { grow(x2, y2, ang - .3 - rnd() * .4, len * .76, wid * .64, depth - 1); grow(x2, y2, ang + .25 + rnd() * .4, len * .72, wid * .6, depth - 1); }
+    };
+    grow(W + 8, H * .08, Math.PI * .93, unit * .27, unit * .03, 4);
+    grow(-8, H * .86, -Math.PI * .12, unit * .17, unit * .018, 3);
+  }
+  var moon = ctx2.createRadialGradient(W * .3, H * .3, 0, W * .3, H * .3, unit * .3);
+  moon.addColorStop(0, fxRgb(light, .5)); moon.addColorStop(.38, fxRgb(light, .3)); moon.addColorStop(.42, fxRgb(c, .1)); moon.addColorStop(1, fxRgb(c, 0));
+  ctx2.fillStyle = moon; ctx2.fillRect(0, 0, W, H);
+  ctx2.lineCap = 'round'; ctx2.strokeStyle = fxRgb(mix([95, 62, 55], c, .15), .95);
+  blossom.b.forEach(function (s) { ctx2.lineWidth = Math.max(1, s[6]); ctx2.beginPath(); ctx2.moveTo(s[0], s[1]); ctx2.quadraticCurveTo(s[2], s[3], s[4], s[5]); ctx2.stroke(); });
+  blossom.f.forEach(function (f, n) {
+    ctx2.save(); ctx2.translate(f[0] + Math.sin(T * .9 + f[3]) * 1.5, f[1]); ctx2.rotate(f[3] + Math.sin(T * .6 + n) * .08);
+    ctx2.fillStyle = fxRgb(n % 3 ? light : mix(c, light, .5), .86);
+    for (var q = 0; q < 5; q++) { petalPath(ctx2, f[2]); ctx2.fill(); ctx2.rotate(Math.PI * 2 / 5); }
+    ctx2.fillStyle = LUT[48]; ctx2.beginPath(); ctx2.arc(0, 0, f[2] * .22, 0, 6.3); ctx2.fill(); ctx2.restore();
+  });
+  if (!petals) { petals = []; for (var i = 0; i < 55; i++) petals.push({ x: Math.random(), y: Math.random(), z: .3 + Math.random() * .7, p: Math.random() * 6.3 }); }
+  var sp = busy ? 3 : 1;
+  petals.forEach(function (p) {
+    p.y += p.z * .0022 * sp; p.x -= p.z * .0009 * sp;
+    if (p.y > 1.04 || p.x < -.04) { p.y = -.04; p.x = Math.random() * 1.3; }
+    ctx2.save(); ctx2.translate(p.x * W + Math.sin(T * 1.4 + p.p) * 14 * p.z, p.y * H); ctx2.rotate(p.p + T * p.z); ctx2.scale(1, .35 + .65 * Math.abs(Math.sin(T * 1.7 + p.p)));
+    ctx2.fillStyle = fxRgb(light, (.35 + .55 * p.z).toFixed(2)); petalPath(ctx2, 4 + p.z * 8); ctx2.fill(); ctx2.restore();
+  });
+}
 var lastFrame = 0;
 function frame(now) {
   requestAnimationFrame(frame);
@@ -1438,7 +1589,7 @@ function frame(now) {
   if (cfg.fx === 'none') { if (cv.getAttribute('data-c') !== '1') { ctx2.clearRect(0, 0, W, H); cv.setAttribute('data-c', '1'); } return; }
   cv.setAttribute('data-c', '0');
   if (cfg.fx !== 'matrix') ctx2.clearRect(0, 0, W, H);
-  if (cfg.fx === 'flower') drawFlower(); else if (cfg.fx === 'galaxy') drawGalaxy(); else if (cfg.fx === 'matrix') drawMatrix(); else if (cfg.fx === 'stars') drawStars(); else drawHole(now / 1000);
+  if (cfg.fx === 'flower') drawFlower(); else if (cfg.fx === 'galaxy') drawGalaxy(); else if (cfg.fx === 'matrix') drawMatrix(); else if (cfg.fx === 'stars') drawStars(); else if (cfg.fx === 'aurora') drawAurora(); else if (cfg.fx === 'sunset') drawSunset(); else if (cfg.fx === 'sakura') drawSakura(); else drawHole(now / 1000);
 }
 /* ═════════ сохранение и запуск ═════════ */
 document.addEventListener('visibilitychange', function () { if (document.hidden) { saveNow(); saveP2P(); } });
@@ -1451,5 +1602,7 @@ requestAnimationFrame(frame);
 if (apiKey) checkModels();
 })();
 </script>
+</body>
+</html>
 </body>
 </html>
