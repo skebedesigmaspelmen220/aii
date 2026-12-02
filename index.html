@@ -301,6 +301,7 @@ var ICONS = {
   x: '<path d="M6 6l12 12M18 6L6 18"/>', lock: '<rect x="5" y="11" width="14" height="9" rx="2"/><path d="M8 11V8a4 4 0 018 0v3"/>',
   link: '<path d="M10 14a4 4 0 005.7 0l3-3a4 4 0 00-5.7-5.7l-1 1M14 10a4 4 0 00-5.7 0l-3 3a4 4 0 005.7 5.7l1-1"/>',
   check: '<path d="M5 12l5 5 9-10"/>', down: '<path d="M6 9l6 6 6-6"/>', chart: '<path d="M4 20V10M10 20V4M16 20v-8M22 20H2"/>',
+  bolt: '<path d="M13 3L5 14h6l-1 7 8-11h-6z"/>',
   key: '<circle cx="8" cy="15" r="4"/><path d="M11 12l9-9M16 7l3 3"/>', alert: '<path d="M12 4l9 16H3zM12 10v4M12 17v.5"/>'
 };
 function ic(n, s) { return '<svg width="' + (s || 18) + '" height="' + (s || 18) + '" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">' + ICONS[n] + '</svg>'; }
@@ -327,14 +328,16 @@ var ROLES = [
   { id: 'sum', n: 'Конспект', d: 'Сжимает текст', s: 'Ты делаешь краткие конспекты. Сожми присланный текст до ключевых тезисов маркированным списком и добавь итог в одну строку.' },
   { id: 'custom', n: 'Свой промпт', d: 'Напишите сами', s: '' }
 ];
-var DEF_TOOLS = { key: 1, file: 1, mic: 1, role: 1, search: 1, export: 1, stats: 1, copy: 1, clear: 1 };
+var DEF_TPLS = ['Объясни простыми словами: ', 'Переведи на английский: ', 'Исправь ошибки в тексте: ', 'Сделай краткий конспект: ', 'Придумай 10 идей на тему: '];
+var DEF_TOOLS = { key: 1, file: 1, mic: 1, role: 1, tpl: 1, search: 1, export: 1, stats: 1, copy: 1, clear: 1 };
 var cfg = Object.assign({
   accent: '#ff8a1f', bg: 'black', fx: 'blackhole', fxColor: '', fxLevel: 30, font: 'sans', fs: 15, bubbles: 'glass', compact: false,
   temp: '', maxTok: 0, ctx: 20, stream: false, md: true, typing: true, enterSend: true, haptic: true, meta: true,
-  base: 'https://plusvibeapi.ru/v1', model: lsGet('wh_model', 'deepseek-v4-flash-0731:free'), nick: '', custom: []
+  base: 'https://plusvibeapi.ru/v1', model: lsGet('wh_model', 'deepseek-v4-flash-0731:free'), nick: '', alt: '', tpls: DEF_TPLS.slice(), custom: []
 }, jget('wh_cfg', {}));
 cfg.tools = Object.assign({}, DEF_TOOLS, cfg.tools || {});
 if (!Array.isArray(cfg.custom)) cfg.custom = [];
+if (!Array.isArray(cfg.tpls)) cfg.tpls = DEF_TPLS.slice();
 function saveCfg() { jset('wh_cfg', cfg); }
 var apiKey = lsGet('wh_api_key', '');
 var stats = jget('wh_stats', { total: { p: 0, c: 0, n: 0 }, models: {} });
@@ -410,8 +413,8 @@ var BGS = {
   black: ['#050505', '#0d0d0f', '#17171b', 'Чёрный'], graphite: ['#0d0e11', '#16181c', '#212429', 'Графит'], navy: ['#050914', '#0b1222', '#141d33', 'Ночь'],
   plum: ['#0b0610', '#150d1d', '#211530', 'Слива'], forest: ['#040b07', '#0a1710', '#12261a', 'Лес'], wine: ['#0e0507', '#1a0b0f', '#2a1218', 'Вино']
 };
-var ACCENTS = ['#ff8a1f', '#ff4d4d', '#ff4fa3', '#b36bff', '#5b8cff', '#22d3ee', '#2ee59d', '#a3e635', '#ffd23f', '#e8e8f0'];
-var FX = [['blackhole', 'Чёрная дыра'], ['flower', 'Цветок'], ['galaxy', 'Галактика'], ['matrix', 'Матрица'], ['stars', 'Звёзды'], ['aurora', 'Северное сияние'], ['sunset', 'Ретро-закат'], ['sakura', 'Сакура'], ['none', 'Без эффекта']];
+var ACCENTS = ['#ff8a1f', '#ff4d4d', '#ff4fa3', '#b36bff', '#5b8cff', '#22d3ee', '#2ee59d', '#a3e635', '#ffd23f', '#e8e8f0', '#7b7bff', '#e6b8a2'];
+var FX = [['blackhole', 'Чёрная дыра'], ['flower', 'Цветок'], ['galaxy', 'Галактика'], ['matrix', 'Матрица'], ['stars', 'Звёзды'], ['aurora', 'Северное сияние'], ['sunset', 'Ретро-закат'], ['sakura', 'Сакура'], ['city', 'Ночной город'], ['planet', 'Планета'], ['none', 'Без эффекта']];
 var LUT = [];
 function buildLUT() {
   var c = hex2rgb(cfg.fxColor || cfg.accent), W = [255, 255, 255];
@@ -576,7 +579,7 @@ function updateHint() {
     var ms = modelState(cur().model), p = '';
     if (ms === 'locked') p = '<button class="pill btn" data-go="key">' + ic('lock', 16) + '<span>Все ИИ не активированы — нет ключа. Нажмите, чтобы ввести</span></button>';
     else if (ms === 'bad') p = '<button class="pill btn" data-go="key">' + ic('alert', 16) + '<span>Ключ не принят сервером. Нажмите, чтобы заменить</span></button>';
-    else if (ms === 'blocked') p = '<button class="pill btn" data-go="recheck">' + ic('alert', 16) + '<span>Нет связи с сервером. Если включён VPN, смените его сервер или выключите. Нажмите, чтобы проверить снова</span></button>';
+    else if (ms === 'blocked') p = '<button class="pill btn" data-go="diag">' + ic('alert', 16) + '<span>Нет связи с сервером. Если включён VPN, смените его сервер или выключите. Нажмите для диагностики</span></button>';
     else if (ms === 'missing') p = '<button class="pill btn" data-go="model">' + ic('alert', 16) + '<span>Этой модели нет в вашем ключе. Выберите другую</span></button>';
     hint.innerHTML = '<div class="blink">задайте вопрос</div>' + p;
   } else {
@@ -585,14 +588,14 @@ function updateHint() {
 }
 hint.addEventListener('click', function (e) {
   var b = e.target.closest('[data-go]'); if (!b) return; var g = b.getAttribute('data-go');
-  if (g === 'recheck') checkModels(); else if (g === 'key') keySheet(); else if (g === 'model') modelSheet(); else if (g === 'p2p') p2pSheet();
+  if (g === 'diag') netSheet(); else if (g === 'key') keySheet(); else if (g === 'model') modelSheet(); else if (g === 'p2p') p2pSheet();
 });
 $('chip').addEventListener('click', function () { if (mode === 'ai') modelSheet(); else p2pSheet(); });
 $('tokChip').addEventListener('click', statsSheet);
 $('subTitle').addEventListener('click', function () { var c = cur(); promptSheet('Название чата', c.title, 'Сохранить', function (v) { if (v) { c.title = v.slice(0, 60); save(); updateUI(); } }); });
 $('setBtn').addEventListener('click', settingsSheet);
 /* ═════════ панель инструментов ═════════ */
-var TOOLDEFS = { key: ['key', 'Ключ'], file: ['clip', 'Файл'], mic: ['mic', 'Голос'], role: ['user', 'Роль'], search: ['search', 'Поиск'], export: ['download', 'Экспорт'], stats: ['chart', 'Токены'], copy: ['copy', 'Копия'], clear: ['trash', 'Очистить'] };
+var TOOLDEFS = { key: ['key', 'Ключ'], file: ['clip', 'Файл'], mic: ['mic', 'Голос'], role: ['user', 'Роль'], tpl: ['bolt', 'Шаблоны'], search: ['search', 'Поиск'], export: ['download', 'Экспорт'], stats: ['chart', 'Токены'], copy: ['copy', 'Копия'], clear: ['trash', 'Очистить'] };
 function renderTools() {
   var list = mode === 'ai' ? Object.keys(TOOLDEFS).filter(function (k) { return cfg.tools[k]; }) : ['mic', 'link', 'copy', 'clear'];
   var h = '';
@@ -609,7 +612,7 @@ function renderTools() {
 }
 toolsEl.addEventListener('click', function (e) {
   var b = e.target.closest('[data-tool]'); if (!b) return; var k = b.getAttribute('data-tool');
-  if (k === 'key') keySheet(); else if (k === 'file') fileIn.click(); else if (k === 'mic') toggleMic(); else if (k === 'role') roleSheet();
+  if (k === 'key') keySheet(); else if (k === 'file') fileIn.click(); else if (k === 'mic') toggleMic(); else if (k === 'role') roleSheet(); else if (k === 'tpl') tplSheet();
   else if (k === 'search') searchSheet(); else if (k === 'export') exportSheet(); else if (k === 'stats') statsSheet();
   else if (k === 'link') p2pSheet();
   else if (k === 'copy') {
@@ -709,6 +712,7 @@ function msgHTML(m, chat, last) {
   var f = '<button class="rb" data-act="retry">Повторить</button>';
   if (m.key) f += '<button class="rb" data-act="key">Ввести ключ</button>';
   if (m.pickModel) f += '<button class="rb" data-act="model">Сменить модель</button>';
+  if (m.net) f += '<button class="rb" data-act="diag">Диагностика</button>';
   return '<div class="msg e"' + id + '><div class="bub">' + esc(m.content) + '</div><div class="foot">' + f + '</div></div>';
 }
 function p2pHTML(m, i) {
@@ -737,6 +741,7 @@ tr.addEventListener('click', function (e) {
   chat.msgs.forEach(function (m, i) { if (m.id === id) idx = i; });
   var m = chat.msgs[idx];
   if (a === 'key') return keySheet();
+  if (a === 'diag') return netSheet();
   if (a === 'model') return modelSheet();
   if (a === 'retry') { if (busy) return; chat.msgs = chat.msgs.filter(function (x) { return x.role !== 'err'; }); renderChat(); generate(chat); return; }
   if (!m) return;
@@ -768,7 +773,13 @@ function showThink() {
 }
 function stopThink() { clearInterval(thinkTimer); thinkTimer = null; if (thinkEl && thinkEl.parentNode) thinkEl.parentNode.removeChild(thinkEl); thinkEl = null; }
 /* ═════════ отправка в ИИ ═════════ */
-function apiUrl(p) { return String(cfg.base || '').replace(/\/+$/, '').replace(/\/chat\/completions$/, '') + p; }
+function apiUrl(p, base) { return String(base || cfg.base || '').replace(/\/+$/, '').replace(/\/chat\/completions$/, '') + p; }
+var okBase = '';
+function bases() {
+  var l = [], alt = String(cfg.alt || '').trim(), main = String(cfg.base || '').trim();
+  [okBase === main || okBase === alt ? okBase : '', main, alt].forEach(function (b) { if (b && l.indexOf(b) < 0) l.push(b); });
+  return l;
+}
 function sysPrompt(chat) {
   var r = ROLES.filter(function (x) { return x.id === chat.role; })[0] || ROLES[0], s = r.id === 'custom' ? (chat.sys || ROLES[0].s) : r.s;
   return s + (cfg.md ? ' Можно использовать Markdown: списки, **жирный** текст, блоки кода.' : ' Отвечай простым текстом без Markdown.');
@@ -792,7 +803,7 @@ function buildContext(chat) {
   });
   return msgs;
 }
-var NET_HELP = 'Если включён VPN: выберите в нём другую страну или сервер, либо выключите его для этого приложения (или браузера). Без VPN — проверьте интернет и адрес API.';
+var NET_HELP = 'Это не значит, что у вас нет интернета — ниже я проверю, где именно обрыв. Кнопка «Диагностика» покажет подробности.';
 function isBlocked(status, d) {
   if (status === 451) return true;
   if (status !== 403) return false;
@@ -800,7 +811,7 @@ function isBlocked(status, d) {
   var s = JSON.stringify(d).toLowerCase();
   return /vpn|proxy|region|country|territory|geo.?block|ip.?(address|blocked|banned)|регион|стран/.test(s);
 }
-function blockText(status) { return 'Сервер заблокировал соединение (ошибка ' + status + '). Это не значит, что ключ неверный.\n' + NET_HELP; }
+function blockText(status) { return 'Сервер отклонил соединение (ошибка ' + status + ') — похоже, блокировка по IP/стране, ключ тут ни при чём.\n' + NET_HELP; }
 function isHtml(raw) { return /^\s*<(!doctype|html|head|body)/i.test(String(raw || '')); }
 function describe(status, d, raw) {
   var msg = (d && d.error && (d.error.message || d.error)) || (d && d.message) || '';
@@ -811,8 +822,17 @@ function describe(status, d, raw) {
   return 'Ошибка ' + status + (msg ? ': ' + msg : '') + h;
 }
 function pushErr(chat, text, extra) {
-  chat.msgs.push(Object.assign({ id: uid(), role: 'err', content: text, ts: Date.now() }, extra || {}));
+  var m = Object.assign({ id: uid(), role: 'err', content: text, ts: Date.now() }, extra || {});
+  chat.msgs.push(m);
   if (cur() === chat) { renderChat(); updateUI(); }
+  return m;
+}
+function netErr(chat, text) {
+  var m = pushErr(chat, text, { net: 1 });
+  probe().then(function (r) {
+    var v = verdict(r); m.content += '\n\n' + (v.ok ? 'Проверка сейчас: ' : 'Что не так: ') + v.t;
+    if (cur() === chat && mode === 'ai' && chat.msgs.indexOf(m) >= 0) renderChat(true);
+  });
 }
 function send() {
   if (mode === 'p2p') return sendP2P();
@@ -838,15 +858,23 @@ async function generate(chat) {
   if (cfg.temp !== '' && !isNaN(+cfg.temp)) body.temperature = +cfg.temp;
   if (cfg.maxTok > 0) body.max_tokens = +cfg.maxTok;
   if (streaming) body.stream_options = { include_usage: true };
-  function post() {
-    return fetch(apiUrl('/chat/completions'), { method: 'POST', signal: mine.signal, headers: { 'Content-Type': 'application/json', 'Authorization': 'Bearer ' + apiKey }, body: JSON.stringify(body) });
+  function post(base) {
+    return fetch(apiUrl('/chat/completions', base), { method: 'POST', signal: mine.signal, headers: { 'Content-Type': 'application/json', 'Authorization': 'Bearer ' + apiKey }, body: JSON.stringify(body) });
+  }
+  async function postAny() {
+    var list = bases(), err = null;
+    for (var i = 0; i < list.length; i++) {
+      try { var r = await post(list[i]); okBase = list[i]; return r; }
+      catch (e) { if (e && e.name === 'AbortError') throw e; err = e; }
+    }
+    throw err;
   }
   var partial = null, timedOut = false, waitT = null;
   function arm() { clearTimeout(waitT); waitT = setTimeout(function () { timedOut = true; mine.abort(); }, 180000); }
   try {
     arm();
-    var res = await post();
-    if (streaming && res.status === 400) { delete body.stream_options; res = await post(); }
+    var res = await postAny();
+    if (streaming && res.status === 400) { delete body.stream_options; res = await postAny(); }
     var ct = res.headers.get('content-type') || '';
     if (res.ok && streaming && res.body && ct.indexOf('json') < 0) {
       var reader = res.body.getReader(), dec = new TextDecoder(), buf = '', full = '', usage = null, am = null, raf = 0, bubEl = null;
@@ -882,8 +910,8 @@ async function generate(chat) {
       var reply = d && d.choices && d.choices[0] && d.choices[0].message && d.choices[0].message.content;
       if (Array.isArray(reply)) reply = reply.map(function (p) { return p.text || ''; }).join('');
       if (res.ok && reply != null) finishReply(chat, cleanReply(reply) || '(пустой ответ)', d.usage, ctx, Date.now() - t0, true);
-      else if (isBlocked(res.status, d)) { keyState = 'blocked'; busy = false; pushErr(chat, blockText(res.status)); }
-      else if (!d && isHtml(raw)) { busy = false; pushErr(chat, describe(res.status, null, raw)); }
+      else if (isBlocked(res.status, d)) { keyState = 'blocked'; busy = false; netErr(chat, blockText(res.status)); }
+      else if (!d && isHtml(raw)) { busy = false; netErr(chat, describe(res.status, null, raw)); }
       else {
         var em = describe(res.status, d, raw), low = em.toLowerCase();
         if (res.status === 404 || (/model/.test(low) && /(not found|does not exist|no access|permission|unavailable|not available|not allowed|invalid)/.test(low)) || /модел/.test(low)) {
@@ -904,8 +932,8 @@ async function generate(chat) {
     } else {
       var p2 = partial && partial(); if (p2 && p2.am) chat.msgs.splice(chat.msgs.indexOf(p2.am), 1);
       busy = false;
-      if (timedOut) pushErr(chat, 'Сервер не отвечает 3 минуты — запрос остановлен.\n' + NET_HELP);
-      else if (e && e.name === 'TypeError') { keyState = 'blocked'; pushErr(chat, 'Не удаётся связаться с сервером.\n' + NET_HELP); }
+      if (timedOut) netErr(chat, 'Сервер не отвечает 3 минуты — запрос остановлен.\n' + NET_HELP);
+      else if (e && e.name === 'TypeError') { keyState = 'blocked'; netErr(chat, 'Запрос не дошёл до сервера или ответ не вернулся.\n' + NET_HELP); }
       else pushErr(chat, 'Ошибка: ' + (e && e.message ? e.message : e));
     }
   }
@@ -945,22 +973,85 @@ inp.addEventListener('keydown', function (e) {
 function autoGrow() { inp.style.height = '24px'; inp.style.height = Math.min(inp.scrollHeight, 120) + 'px'; }
 inp.addEventListener('input', function () { autoGrow(); if (mode === 'ai') { cur().draft = inp.value; save(); } });
 /* ═════════ проверка ключа и моделей ═════════ */
+/* ═════════ диагностика связи ═════════ */
+function ping(url, ms) {
+  var c = new AbortController(), t = setTimeout(function () { c.abort(); }, ms || 8000);
+  /* no-cors: промис выполняется, если сервер хоть что-то ответил, и падает только при обрыве сети */
+  return fetch(url, { mode: 'no-cors', cache: 'no-store', signal: c.signal }).then(function () { clearTimeout(t); return true; }, function () { clearTimeout(t); return false; });
+}
+function originOf(u) { try { return new URL(u).origin + '/'; } catch (e) { return String(u); } }
+function hostOf(u) { try { return new URL(u).host; } catch (e) { return String(u); } }
+async function apiProbe(base) {
+  var c = new AbortController(), t = setTimeout(function () { c.abort(); }, 12000);
+  try { return (await fetch(apiUrl('/models', base), { cache: 'no-store', signal: c.signal, headers: apiKey ? { 'Authorization': 'Bearer ' + apiKey } : {} })).status; }
+  catch (e) { return 0; } finally { clearTimeout(t); }
+}
+async function probe() {
+  var alt = String(cfg.alt || '').trim();
+  var jobs = [ping('https://www.gstatic.com/generate_204'), ping('https://cp.cloudflare.com/generate_204'), ping('https://ya.ru/'), ping(originOf(cfg.base), 10000), apiProbe(cfg.base)];
+  if (alt) { jobs.push(ping(originOf(alt), 10000)); jobs.push(apiProbe(alt)); }
+  var v = await Promise.all(jobs);
+  return { foreign: v[0] || v[1], ru: v[2], net: v[0] || v[1] || v[2], srv: v[3], api: v[4], alt: alt, altSrv: alt ? v[5] : null, altApi: alt ? v[6] : null };
+}
+function verdict(r) {
+  var host = hostOf(cfg.base), isRu = /\.ru$/i.test(host.split(':')[0]);
+  if (r.api > 0) {
+    var extra = r.api === 401 ? ' Но ключ не принят — проверьте его.' : r.api === 403 ? ' Но ответ 403: ключ не принят или сервер не любит ваш IP/страну.' : '';
+    return { ok: r.api !== 401 && r.api !== 403, t: 'Сервер API доступен (код ' + r.api + ').' + extra };
+  }
+  if (r.altApi > 0) return { ok: true, t: 'Основной адрес не отвечает, но запасной работает — приложение использует его само.' };
+  if (!r.net) return { ok: false, t: 'Интернета нет: не открылся ни один тестовый сайт. Проверьте мобильную сеть и VPN.' };
+  if (!r.srv) {
+    if (!r.foreign) return { ok: false, t: 'Открываются только российские сайты, зарубежные — нет. Похоже, VPN не пропускает трафик этого браузера (часто VPN включён только для выбранных приложений, а Telegram работает у него отдельно). Добавьте этот браузер в список приложений VPN и проверьте снова.' };
+    return { ok: false, t: 'Зарубежные сайты открываются (VPN работает), но до ' + host + ' не достучаться: соединение режется.' + (isRu ? ' Частая причина: VPN пускает домены .ru мимо туннеля (правило «РФ напрямую»), а мобильный белый список такие домены блокирует. В приложении VPN отключите обход для .ru или добавьте ' + host + ' в проксируемые.' : ' Попробуйте другой сервер в VPN.') + ' Либо укажите запасной адрес API не на .ru в окне «Ключ и адрес API».' };
+  }
+  return { ok: false, t: 'Сервер на связи, но запрос из приложения до него не доходит: защита сервера режет по IP или стране (часто это адрес вашего VPN) либо не пускает запросы из браузера. Смените сервер или страну в VPN; если не помогает — укажите запасной адрес API.' };
+}
+var netRes = null, netBusy = false;
+function runProbe() {
+  if (netBusy) return; netBusy = true; netRes = null; refreshSheet();
+  probe().then(function (r) { netRes = r; netBusy = false; refreshSheet(); }, function () { netBusy = false; refreshSheet(); });
+}
+function netSheet() {
+  openSheet('Проверка связи', function (b) {
+    function line(ok, t) { var d = el('div', 'keystat', '<i class="sdot ' + (ok ? 's-ok' : 's-bad') + '"></i><span>' + esc(t) + '</span>'); d.style.cssText = 'font-size:13px;color:var(--mid);margin:0 0 9px'; b.appendChild(d); }
+    if (netBusy || !netRes) { b.appendChild(el('div', 'banner', ic('refresh', 20) + '<span>Проверяю интернет и сервер API… до 15 секунд.</span>')); return; }
+    var r = netRes, v = verdict(r), host = hostOf(cfg.base);
+    line(r.foreign, 'Зарубежные сайты открываются (признак работающего VPN)');
+    line(r.ru, 'Российские сайты открываются');
+    line(r.srv, host + ' — сервер виден из сети');
+    line(r.api > 0, 'Запрос к API проходит' + (r.api > 0 ? ' (код ' + r.api + ')' : ''));
+    if (r.alt) { line(r.altSrv, hostOf(r.alt) + ' (запасной) — сервер виден'); line(r.altApi > 0, 'Запрос к запасному API проходит' + (r.altApi > 0 ? ' (код ' + r.altApi + ')' : '')); }
+    var bn = el('div', 'banner ' + (v.ok ? 'ok' : 'bad'), ic(v.ok ? 'check' : 'alert', 20) + '<span>' + esc(v.t) + '</span>'); bn.style.marginTop = '6px'; b.appendChild(bn);
+    var row = el('div', 'row'), again = el('button', 'btn main', ic('refresh', 16) + 'Проверить ещё раз'), ks = el('button', 'btn', ic('key', 16) + 'Ключ и адрес API');
+    again.onclick = runProbe; ks.onclick = keySheet; row.appendChild(again); row.appendChild(ks); b.appendChild(row);
+  });
+  runProbe();
+}
 var checkSeq = 0;
 async function fetchModels() {
-  var c = new AbortController(), t = setTimeout(function () { c.abort(); }, 15000);
-  try {
-    var r = await fetch(apiUrl('/models'), { signal: c.signal, cache: 'no-store', headers: { 'Authorization': 'Bearer ' + apiKey } });
-    return { status: r.status, ok: r.ok, raw: await r.text() };
-  } finally { clearTimeout(t); }
+  var list = bases(), err = null, soft = null;
+  for (var i = 0; i < list.length; i++) {
+    var c = new AbortController(), t = setTimeout(function () { c.abort(); }, 30000);
+    try {
+      var r = await fetch(apiUrl('/models', list[i]), { signal: c.signal, cache: 'no-store', headers: { 'Authorization': 'Bearer ' + apiKey } });
+      var raw = await r.text(), j = null; try { j = JSON.parse(raw); } catch (e) {}
+      var res = { status: r.status, ok: r.ok, raw: raw, base: list[i] };
+      if ((isBlocked(r.status, j) || (!j && isHtml(raw))) && i < list.length - 1) { soft = res; continue; }
+      okBase = list[i]; return res;
+    } catch (e) { err = e; } finally { clearTimeout(t); }
+  }
+  if (soft) return soft;
+  throw err;
 }
 async function checkModels() {
   var seq = ++checkSeq;
   if (!apiKey) { keyState = 'none'; modelSet = null; updateUI(); refreshSheet(); return; }
   keyState = 'checking'; updateUI(); refreshSheet();
   var r = null, state = 'unknown', set = null;
-  for (var n = 0; n < 2 && !r; n++) {
+  for (var n = 0; n < 3 && !r; n++) {
     try { r = await fetchModels(); }
-    catch (e) { if (!n) await new Promise(function (res) { setTimeout(res, 1500); }); }
+    catch (e) { if (n < 2) await new Promise(function (res) { setTimeout(res, 1500 * (n + 1)); }); }
     if (seq !== checkSeq) return;
   }
   if (!r) state = 'blocked';
@@ -1013,10 +1104,16 @@ function keySheet() {
     del.onclick = function () { apiKey = ''; lsSet('wh_api_key', ''); keyState = 'none'; modelSet = null; updateUI(); refreshSheet(); toast('Ключ удалён'); };
     row.appendChild(ok); if (apiKey) { row.appendChild(del); } b.appendChild(row);
     if (apiKey) { var rc = el('button', 'btn', ic('refresh', 16) + 'Перепроверить модели'); rc.style.marginTop = '8px'; rc.style.width = '100%'; rc.onclick = checkModels; b.appendChild(rc); }
+    var nb = el('button', 'btn', ic('refresh', 16) + 'Проверить связь с сервером'); nb.style.cssText = 'margin-top:8px;width:100%'; nb.onclick = netSheet; b.appendChild(nb);
     b.appendChild(el('div', 'sec', 'Адрес API'));
     var u = el('input', 'field'); u.type = 'url'; u.value = cfg.base; u.autocomplete = 'off'; u.spellcheck = false; u.autocapitalize = 'off';
-    u.addEventListener('change', function () { cfg.base = u.value.trim() || 'https://plusvibeapi.ru/v1'; saveCfg(); toast('Адрес сохранён'); if (apiKey) checkModels(); });
-    b.appendChild(u); b.appendChild(el('p', 'note', 'Ключ хранится только в этом браузере и отправляется только на указанный адрес.'));
+    u.addEventListener('change', function () { okBase = ''; cfg.base = u.value.trim() || 'https://plusvibeapi.ru/v1'; saveCfg(); toast('Адрес сохранён'); if (apiKey) checkModels(); });
+    b.appendChild(u);
+    b.appendChild(el('div', 'sec', 'Запасной адрес API (необязательно)'));
+    var u2 = el('input', 'field'); u2.type = 'url'; u2.value = cfg.alt || ''; u2.placeholder = 'https://…/v1 — если основной не открывается'; u2.autocomplete = 'off'; u2.spellcheck = false; u2.autocapitalize = 'off';
+    u2.addEventListener('change', function () { okBase = ''; cfg.alt = u2.value.trim().replace(/\/+$/, ''); saveCfg(); toast(cfg.alt ? 'Запасной адрес сохранён' : 'Запасной адрес убран'); if (apiKey) checkModels(); });
+    b.appendChild(u2);
+    b.appendChild(el('p', 'note', 'Если основной адрес не отвечает, приложение само переключится на запасной. Ключ уходит на оба адреса — указывайте только те, которым доверяете.'));
     if (!apiKey) setTimeout(function () { f.focus(); }, 80);
   });
 }
@@ -1060,6 +1157,37 @@ function roleSheet() {
       t.addEventListener('input', function () { chat.sys = t.value; save(); }); b.appendChild(t);
       var d = el('button', 'btn main', 'Готово'); d.style.width = '100%'; d.onclick = function () { closeSheet(); toast('Промпт сохранён'); }; b.appendChild(d);
     }
+  });
+}
+function addTpl(v) {
+  v = String(v || '').trim().slice(0, 500);
+  if (!v) { toast('Шаблон пустой'); return; }
+  if (cfg.tpls.indexOf(v) >= 0 || cfg.tpls.indexOf(v + ' ') >= 0) { toast('Такой шаблон уже есть'); return; }
+  if (cfg.tpls.length >= 30) { toast('Максимум 30 шаблонов'); return; }
+  cfg.tpls.push(v); saveCfg(); toast('Шаблон добавлен'); refreshSheet();
+}
+function insertTpl(t) {
+  closeSheet(); inp.value = (inp.value ? inp.value.replace(/\s*$/, '\n') : '') + t; autoGrow();
+  if (mode === 'ai') { cur().draft = inp.value; save(); }
+  inp.focus(); try { inp.setSelectionRange(inp.value.length, inp.value.length); } catch (e) {}
+}
+function tplSheet() {
+  openSheet('Шаблоны', function (b) {
+    b.appendChild(el('p', 'note', 'Нажмите на шаблон — он добавится в поле ввода. Крестик удаляет шаблон.'));
+    if (!cfg.tpls.length) b.appendChild(el('div', 'empty', 'Шаблонов пока нет — добавьте первый ниже'));
+    cfg.tpls.forEach(function (t, i) {
+      var o = el('div', 'opt'), m = el('div', 'm', '<div class="n" style="font-weight:500;white-space:normal;line-height:1.35">' + esc(t) + '</div>'), x = el('button', 'mb', ic('x', 15));
+      o.style.cursor = 'pointer'; o.setAttribute('data-tpl', i); o.appendChild(m); o.appendChild(x);
+      o.onclick = function () { insertTpl(t); };
+      x.onclick = function (e) { e.stopPropagation(); cfg.tpls.splice(i, 1); saveCfg(); refreshSheet(); };
+      b.appendChild(o);
+    });
+    b.appendChild(el('div', 'sec', 'Новый шаблон'));
+    var f = el('textarea', 'field'); f.placeholder = 'Например: Объясни как для школьника: '; f.style.fontFamily = 'inherit'; f.maxLength = 500; b.appendChild(f);
+    var r = el('div', 'row'), add = el('button', 'btn main', ic('plus', 16) + 'Добавить');
+    add.onclick = function () { addTpl(f.value); }; r.appendChild(add);
+    if (inp.value.trim()) { var sv = el('button', 'btn', ic('copy', 16) + 'Из поля ввода'); sv.onclick = function () { addTpl(inp.value); }; r.appendChild(sv); }
+    b.appendChild(r);
   });
 }
 function chatText(chat, md) {
@@ -1188,7 +1316,7 @@ function settingsSheet() {
     var r2 = el('div', 'row'); r2.style.marginTop = '8px';
     var dc = el('button', 'btn danger', 'Удалить все чаты'), rs = el('button', 'btn danger', 'Сбросить вид');
     dc.onclick = function () { confirmSheet('Удалить все чаты', 'Все чаты с ИИ будут удалены безвозвратно.', 'Удалить', function () { var c = newChat(); data = { cur: c.id, chats: [c] }; save(); renderAll(); toast('Чаты удалены'); }); };
-    rs.onclick = function () { var k = cfg.base, mo = cfg.model, ct = cfg.custom, nn = cfg.nick; cfg = Object.assign({ base: k, model: mo, custom: ct, nick: nn }, { accent: '#ff8a1f', bg: 'black', fx: 'blackhole', fxColor: '', fxLevel: 30, font: 'sans', fs: 15, bubbles: 'glass', compact: false, temp: '', maxTok: 0, ctx: 20, stream: false, md: true, typing: true, enterSend: true, haptic: true, meta: true, tools: Object.assign({}, DEF_TOOLS) }); cfgChanged(true); toast('Вид сброшен'); };
+    rs.onclick = function () { var k = cfg.base, al = cfg.alt, tp = cfg.tpls, mo = cfg.model, ct = cfg.custom, nn = cfg.nick; cfg = Object.assign({ base: k, alt: al, tpls: tp, model: mo, custom: ct, nick: nn }, { accent: '#ff8a1f', bg: 'black', fx: 'blackhole', fxColor: '', fxLevel: 30, font: 'sans', fs: 15, bubbles: 'glass', compact: false, temp: '', maxTok: 0, ctx: 20, stream: false, md: true, typing: true, enterSend: true, haptic: true, meta: true, tools: Object.assign({}, DEF_TOOLS) }); cfgChanged(true); toast('Вид сброшен'); };
     r2.appendChild(dc); r2.appendChild(rs); b.appendChild(r2);
   });
 }
@@ -1407,13 +1535,13 @@ var RAMP = ' .,:;-=+*#%@', STAR = [];
 for (var si = 0; si < 8; si++) { var gg = 60 + si * 24; STAR.push('rgb(' + gg + ',' + gg + ',' + gg + ')'); }
 function hash(i, j) { var s = Math.sin(i * 12.9898 + j * 78.233) * 43758.5453; return s - Math.floor(s); }
 var T = 0, spin = 1, gain = 1, galaxy = null, drops = null, stars = null;
-var glow = null, blossom = null, petals = null;
-function fxInit() { galaxy = null; drops = null; stars = null; glow = null; blossom = null; petals = null; if (ctx2 && W) ctx2.clearRect(0, 0, W, H); }
+var glow = null, blossom = null, petals = null, city = null, rain = null, psr = null;
+function fxInit() { galaxy = null; drops = null; stars = null; glow = null; blossom = null; petals = null; city = null; rain = null; psr = null; if (ctx2 && W) ctx2.clearRect(0, 0, W, H); }
 function resizeCanvas() {
   var w = stage.clientWidth, h = stage.clientHeight; if (!w || !h) return;
   var d = Math.min(window.devicePixelRatio || 1, 2); if (w === W && h === H && d === dpr) return;
   W = w; H = h; dpr = d; cv.width = Math.round(W * dpr); cv.height = Math.round(H * dpr); ctx2.setTransform(dpr, 0, 0, dpr, 0, 0);
-  fs = Math.max(9, Math.min(13, W / 105)); cw = fs * .6; ch = fs * 1.02; galaxy = null; drops = null; stars = null; blossom = null;
+  fs = Math.max(9, Math.min(13, W / 105)); cw = fs * .6; ch = fs * 1.02; galaxy = null; drops = null; stars = null; blossom = null; city = null;
 }
 function drawHole(time) {
   ctx2.font = fs + 'px Consolas,Menlo,"Courier New",monospace'; ctx2.textAlign = 'center'; ctx2.textBaseline = 'middle';
@@ -1580,6 +1708,80 @@ function drawSakura() {
     ctx2.fillStyle = fxRgb(light, (.35 + .55 * p.z).toFixed(2)); petalPath(ctx2, 4 + p.z * 8); ctx2.fill(); ctx2.restore();
   });
 }
+/* 4. ночной город под дождём */
+function drawCity() {
+  var c = hex2rgb(cfg.fxColor || cfg.accent), hz = H * .84, unit = Math.min(W, H);
+  if (!city) {
+    city = []; var sd = 5, rn = function () { return hash(sd++, 21); };
+    [[.15, .36, mix([12, 16, 30], c, .12), 4], [.2, .48, mix([7, 10, 20], c, .07), 5], [.24, .6, [3, 4, 9], 6]].forEach(function (L, li) {
+      var layer = { col: 'rgb(' + L[2].map(Math.round).join(',') + ')', b: [] }, x = -rn() * 20, ws = L[3], gp = ws * .75;
+      while (x < W) {
+        var w = unit * (.07 + rn() * .08) * (1 + li * .15), h = H * (L[0] + rn() * (L[1] - L[0])), win = [], cols = Math.max(1, Math.floor((w - 6) / (ws + gp))), rows = Math.max(0, Math.floor((h - 12) / (ws + gp * 1.4)));
+        for (var r = 0; r < rows; r++) for (var q = 0; q < cols; q++) { var v = rn(); if (v > .45) win.push([x + 4 + q * (ws + gp), hz - h + 9 + r * (ws + gp * 1.4), v, rn() * 6.3]); }
+        layer.b.push({ x: x, w: w, h: h, win: win, ws: ws, ant: rn() > .72 }); x += w + rn() * 5;
+      }
+      city.push(layer);
+    });
+  }
+  var sky = ctx2.createLinearGradient(0, H * .12, 0, hz); sky.addColorStop(0, fxRgb(c, 0)); sky.addColorStop(1, fxRgb(c, .3)); ctx2.fillStyle = sky; ctx2.fillRect(0, 0, W, hz);
+  city.forEach(function (L, li) {
+    ctx2.fillStyle = L.col;
+    L.b.forEach(function (b) {
+      ctx2.fillRect(b.x, hz - b.h, b.w, b.h + 2);
+      if (b.ant) { ctx2.fillRect(b.x + b.w / 2 - 1, hz - b.h - 12, 2, 12); }
+    });
+    [0, 1].forEach(function (pass) {
+      ctx2.fillStyle = pass ? LUT[57] : LUT[36]; ctx2.globalAlpha = (pass ? .9 : .55) * (.55 + li * .22);
+      L.b.forEach(function (b) { b.win.forEach(function (w) { var bright = w[2] > .78; if (bright !== !!pass) return; if (bright || Math.sin(T * .22 + w[3]) > -.2) ctx2.fillRect(w[0], w[1], b.ws, b.ws); }); });
+    });
+    ctx2.globalAlpha = 1;
+    L.b.forEach(function (b) { if (b.ant) { ctx2.fillStyle = 'rgba(255,80,80,' + (.35 + .65 * Math.abs(Math.sin(T * 1.8 + b.x))).toFixed(2) + ')'; ctx2.fillRect(b.x + b.w / 2 - 1.5, hz - b.h - 15, 3, 3); } });
+  });
+  var nb = city[2].b[Math.min(3, city[2].b.length - 1)], sx = nb.x + nb.w * .5, sy = hz - nb.h * .62, gr = unit * .16, fl = .75 + .25 * Math.sin(T * 9) * Math.sin(T * 2.3);
+  var ng = ctx2.createRadialGradient(sx, sy, 0, sx, sy, gr); ng.addColorStop(0, fxRgb(c, .5 * fl)); ng.addColorStop(1, fxRgb(c, 0)); ctx2.fillStyle = ng; ctx2.fillRect(sx - gr, sy - gr, gr * 2, gr * 2);
+  ctx2.globalAlpha = fl; ctx2.fillStyle = LUT[62]; ctx2.fillRect(sx - 1.5, sy - unit * .06, 3, unit * .12); ctx2.globalAlpha = 1;
+  var gg = ctx2.createLinearGradient(0, hz, 0, H); gg.addColorStop(0, fxRgb(mix([8, 11, 20], c, .14), 1)); gg.addColorStop(1, 'rgb(2,3,5)'); ctx2.fillStyle = gg; ctx2.fillRect(0, hz, W, H - hz + 1);
+  for (var i = 0; i < 16; i++) { var yy = hz + (i + 1) / 17 * (H - hz), ww = unit * (.12 + hash(i, 31) * .3); ctx2.fillStyle = fxRgb(c, (.05 + .06 * Math.sin(T * 1.6 + i)).toFixed(3)); ctx2.fillRect(hash(i, 32) * W, yy, ww, 1.4); }
+  if (!rain) { rain = []; for (var k = 0; k < 130; k++) rain.push({ x: Math.random() * 1.2 - .1, y: Math.random(), z: .4 + Math.random() * .6 }); }
+  var sp = busy ? 2 : 1; rain.forEach(function (d) { d.y += d.z * .018 * sp; d.x -= d.z * .004 * sp; if (d.y > 1.02 || d.x < -.1) { d.y = -.03; d.x = Math.random() * 1.2 - .05; } });
+  ctx2.lineWidth = 1;
+  [0, 1].forEach(function (g) {
+    ctx2.beginPath(); rain.forEach(function (d, i) { if (i % 2 !== g) return; var x = d.x * W, y = d.y * H; ctx2.moveTo(x, y); ctx2.lineTo(x - 2.5 * d.z, y - 15 * d.z); });
+    ctx2.strokeStyle = 'rgba(190,210,240,' + (g ? .34 : .17) + ')'; ctx2.stroke();
+  });
+}
+/* 5. планета с кольцами и спутником */
+function drawPlanet() {
+  var c = hex2rgb(cfg.fxColor || cfg.accent), W3 = [255, 255, 255], cx = W / 2, cy = H * .4, R = Math.min(W * .24, H * .19) * (busy ? 1 + .02 * Math.sin(T * 5) : 1), tilt = -.32, lt = mix(c, W3, .55), TAU = Math.PI * 2;
+  if (!psr) { psr = []; for (var i = 0; i < 200; i++) psr.push({ x: Math.random(), y: Math.random(), z: .2 + Math.random() * .8, p: Math.random() * 6.3 }); }
+  psr.forEach(function (s) {
+    s.x -= s.z * .00025 * (busy ? 4 : 1); if (s.x < 0) { s.x = 1; s.y = Math.random(); }
+    var b = .3 + .7 * (.5 + .5 * Math.sin(T * 1.6 * s.z + s.p)), z = .8 + s.z * 1.5;
+    ctx2.fillStyle = 'rgba(255,255,255,' + (b * s.z).toFixed(2) + ')'; ctx2.fillRect(s.x * W, s.y * H, z, z);
+  });
+  var halo = ctx2.createRadialGradient(cx, cy, R * .9, cx, cy, R * 3.2); halo.addColorStop(0, fxRgb(c, .22)); halo.addColorStop(1, fxRgb(c, 0)); ctx2.fillStyle = halo; ctx2.fillRect(0, 0, W, H);
+  function ring(back) {
+    [[1.5, .09, .55, lt], [1.66, .045, .3, c], [1.8, .13, .6, lt], [2.04, .035, .35, c]].forEach(function (r) {
+      ctx2.beginPath(); ctx2.ellipse(cx, cy, R * r[0], R * r[0] * .26, tilt, back ? Math.PI : 0, back ? TAU : Math.PI);
+      ctx2.strokeStyle = fxRgb(r[3], r[2]); ctx2.lineWidth = Math.max(1, R * r[1]); ctx2.stroke();
+    });
+  }
+  var ma = T * .45, mx = cx + Math.cos(ma) * R * 2.7, my = cy + Math.sin(ma) * R * .75, mr = R * .13 * (.85 + .15 * Math.sin(ma)), mFront = Math.sin(ma) > 0;
+  function moon() {
+    var g = ctx2.createRadialGradient(mx - mr * .35, my - mr * .35, mr * .1, mx, my, mr); g.addColorStop(0, fxRgb(mix(c, W3, .85), 1)); g.addColorStop(1, fxRgb(mix(c, [0, 0, 0], .6), 1));
+    ctx2.beginPath(); ctx2.arc(mx, my, mr, 0, TAU); ctx2.fillStyle = g; ctx2.fill();
+  }
+  ring(true); if (!mFront) moon();
+  var g = ctx2.createRadialGradient(cx - R * .4, cy - R * .45, R * .1, cx, cy, R * 1.05);
+  g.addColorStop(0, fxRgb(mix(c, W3, .6), 1)); g.addColorStop(.35, fxRgb(c, 1)); g.addColorStop(.8, fxRgb(mix(c, [0, 0, 0], .7), 1)); g.addColorStop(1, fxRgb(mix(c, [0, 0, 0], .92), 1));
+  ctx2.beginPath(); ctx2.arc(cx, cy, R, 0, TAU); ctx2.fillStyle = g; ctx2.fill();
+  ctx2.save(); ctx2.clip();
+  for (var k = 0; k < 14; k++) { ctx2.fillStyle = k % 2 ? 'rgba(0,0,0,.15)' : fxRgb(lt, .08); ctx2.fillRect(cx - R, cy - R + (k + .5) * (R * 2 / 14) + Math.sin(T * .4 + k) * R * .012 - R * .05, R * 2, R * .1); }
+  var stx = cx + Math.sin(T * .25) * R * .55, sty = cy + R * .3; ctx2.beginPath(); ctx2.ellipse(stx, sty, R * .2, R * .09, 0, 0, TAU); ctx2.fillStyle = fxRgb(mix(c, [0, 0, 0], .55), .45); ctx2.fill();
+  var sh = ctx2.createRadialGradient(cx - R * .35, cy - R * .35, R * .3, cx - R * .35, cy - R * .35, R * 1.6); sh.addColorStop(0, 'rgba(0,0,0,0)'); sh.addColorStop(1, 'rgba(0,0,0,.7)'); ctx2.fillStyle = sh; ctx2.fillRect(cx - R, cy - R, R * 2, R * 2);
+  ctx2.restore();
+  ring(false); if (mFront) moon();
+}
 var lastFrame = 0;
 function frame(now) {
   requestAnimationFrame(frame);
@@ -1589,7 +1791,7 @@ function frame(now) {
   if (cfg.fx === 'none') { if (cv.getAttribute('data-c') !== '1') { ctx2.clearRect(0, 0, W, H); cv.setAttribute('data-c', '1'); } return; }
   cv.setAttribute('data-c', '0');
   if (cfg.fx !== 'matrix') ctx2.clearRect(0, 0, W, H);
-  if (cfg.fx === 'flower') drawFlower(); else if (cfg.fx === 'galaxy') drawGalaxy(); else if (cfg.fx === 'matrix') drawMatrix(); else if (cfg.fx === 'stars') drawStars(); else if (cfg.fx === 'aurora') drawAurora(); else if (cfg.fx === 'sunset') drawSunset(); else if (cfg.fx === 'sakura') drawSakura(); else drawHole(now / 1000);
+  if (cfg.fx === 'flower') drawFlower(); else if (cfg.fx === 'galaxy') drawGalaxy(); else if (cfg.fx === 'matrix') drawMatrix(); else if (cfg.fx === 'stars') drawStars(); else if (cfg.fx === 'aurora') drawAurora(); else if (cfg.fx === 'sunset') drawSunset(); else if (cfg.fx === 'sakura') drawSakura(); else if (cfg.fx === 'city') drawCity(); else if (cfg.fx === 'planet') drawPlanet(); else drawHole(now / 1000);
 }
 /* ═════════ сохранение и запуск ═════════ */
 document.addEventListener('visibilitychange', function () { if (document.hidden) { saveNow(); saveP2P(); } });
@@ -1602,7 +1804,5 @@ requestAnimationFrame(frame);
 if (apiKey) checkModels();
 })();
 </script>
-</body>
-</html>
 </body>
 </html>
